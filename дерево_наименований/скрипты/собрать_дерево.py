@@ -171,6 +171,9 @@ def flat_rows(root):
                         first.setdefault(size_bucket(n), n)
                     for lab in sorted(buckets, key=ikey):
                         rows.append((p, lab, buckets[lab], first[lab]))
+                elif kid.names:
+                    # товары, привязанные к узлу с подгруппами, но без разбивки по размеру
+                    rows.append((p, "", len(kid.names), kid.names[0]))
                 continue
             if wants_sizes(p, len(kid.names)):
                 buckets = collections.Counter(size_bucket(n) for n in kid.names)
