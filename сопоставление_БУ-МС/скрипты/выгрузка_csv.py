@@ -132,10 +132,10 @@ def check(art, name_ms, bp=None):
                     prop=code, prop_name=nm, prop_pct=sc, note=note)
 
     if bp and hit["code"] != bp:
-        code, nm, sc = propose(name_ms, skip=(hit["code"], bp))
         return dict(state=S_OTHER, bu_name=hit["name"], pct=None,
-                    prop=code, prop_name=nm, prop_pct=sc,
-                    note=f"артикул ведёт на {hit['code']}, а строка — {bp}")
+                    prop="", prop_name="", prop_pct=None,
+                    note=f"артикул ведёт на {hit['code']}, а строка — {bp}: "
+                         f"в БУ похоже два кода на один товар")
 
     pct = same_product(hit["name"], name_ms)
     if pct >= SAME_MIN:
