@@ -51,7 +51,8 @@ def load_ms(path=MS_TXT):
             continue
         nm = re.sub(r'\{\{[^}]*\}\}', ' ', r[2])
         nm = re.sub(r'\s+', ' ', re.sub(r'^\s*///\s*', '', nm)).strip()
-        out.append({"uuid": r[0].strip(), "code": r[1].strip(), "name": nm})
+        art = r[3].strip() if len(r) > 3 else ""
+        out.append({"uuid": r[0].strip(), "code": r[1].strip(), "name": nm, "article": art})
     return out
 
 
