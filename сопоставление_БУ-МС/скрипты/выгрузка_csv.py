@@ -5,12 +5,13 @@
 фактическому артикулу товара.
 
 Состояния:
-    соответствует в БУ      артикул есть в БУ и относится к тому же товару
-    есть в МС, нет в БУ     такого артикула в БУ нет вовсе
-    не соответствует БУ     артикул в БУ есть, но он про другой товар
-    артикул не заполнен     поле пустое
-    нет в МС                у артикула БУ нет карточки в МойСкладе
-    не определить           наименование в МС не читается (#ERROR! и подобное)
+    соответствует в БУ        артикул есть в БУ, тот же код, тот же товар
+    артикул не найден в БУ    артикул заполнен, но такого кода в справочнике БУ нет
+    артикул от другого кода БУ  артикул в БУ есть, но ведёт на другую строку
+    не соответствует БУ       артикул в БУ есть, но товар по нему другой
+    артикул не заполнен       поле пустое
+    нет в МС                  у кода БУ нет карточки в МойСкладе
+    не определить             наименование в МС не читается (#ERROR! и подобное)
 
 Сравнение артикула с БУ идёт не по общей метрике из сопоставления, а мягче:
 в МС к названию часто дописан серийник, код поставщика или размер через
@@ -36,7 +37,8 @@ OUT_AUDIT = BASE / "Проверка_артикулов.csv"
 DELIM = "&"
 
 S_MATCH = "соответствует в БУ"
-S_NO_BU = "есть в МС, нет в БУ"
+S_NOT_FOUND = "артикул не найден в БУ"
+S_OTHER = "артикул от другого кода БУ"
 S_MISMATCH = "не соответствует БУ"
 S_EMPTY = "артикул не заполнен"
 S_NO_MS = "нет в МС"
@@ -91,11 +93,11 @@ def unreadable(name):
     return not n or n.startswith("#") or n.upper() in ("N/A", "Н/Д")
 
 
-def propose(name_ms, skip=None):
+def propose(name_ms, skip=()):
     """Лучший код БУ по наименованию товара МС."""
     best_sc, best = -1.0, None
     for b in F.BU:
-        if skip and b["code"] == skip:
+        if b["code"] in skip:
             continue
         sc = same_product(b["name"], name_ms)
         if sc > best_sc:
@@ -105,8 +107,13 @@ def propose(name_ms, skip=None):
     return "", "", None
 
 
-def check(art, name_ms):
-    """Состояние артикула относительно справочника БУ."""
+def check(art, name_ms, bp=None):
+    """Состояние артикула относительно справочника БУ.
+
+    bp — код БУ той строки, в которой стоит карточка МС. Если он передан и
+    артикул ведёт на другой код, это отдельное состояние: сам по себе артикул
+    корректен, но привязан не к той строке.
+    """
     if not art:
         return dict(state=S_EMPTY, bu_name="", pct=None,
                     prop="", prop_name="", prop_pct=None, note="")
@@ -116,19 +123,26 @@ def check(art, name_ms):
                     note="наименование в МС не читается, нужна ручная проверка")
 
     hit = BUK.get(key(art))
+
     if hit is None:
         code, nm, sc = propose(name_ms)
-        note = "артикула нет в БУ, код подобран по наименованию" if code \
-            else "артикула нет в БУ, подходящего кандидата не нашлось"
-        return dict(state=S_NO_BU, bu_name="", pct=None,
+        note = "артикула нет в справочнике БУ, код подобран по наименованию" if code \
+            else "артикула нет в справочнике БУ, подходящего кандидата не нашлось"
+        return dict(state=S_NOT_FOUND, bu_name="", pct=None,
                     prop=code, prop_name=nm, prop_pct=sc, note=note)
+
+    if bp and hit["code"] != bp:
+        code, nm, sc = propose(name_ms, skip=(hit["code"], bp))
+        return dict(state=S_OTHER, bu_name=hit["name"], pct=None,
+                    prop=code, prop_name=nm, prop_pct=sc,
+                    note=f"артикул ведёт на {hit['code']}, а строка — {bp}")
 
     pct = same_product(hit["name"], name_ms)
     if pct >= SAME_MIN:
         return dict(state=S_MATCH, bu_name=hit["name"], pct=pct,
                     prop="", prop_name="", prop_pct=None, note="")
 
-    code, nm, sc = propose(name_ms, skip=hit["code"])
+    code, nm, sc = propose(name_ms, skip=(hit["code"],))
     return dict(state=S_MISMATCH, bu_name=hit["name"], pct=pct,
                 prop=code, prop_name=nm, prop_pct=sc,
                 note="артикул в БУ занят другим товаром")
@@ -138,9 +152,6 @@ def art_note(art, bp):
     out = []
     if art and re.search(r"\d\s+\d", art):
         out.append("в артикуле пробел внутри кода")
-    hit = BUK.get(key(art)) if art else None
-    if hit and hit["code"] != bp:
-        out.append(f"артикул указывает на {hit['code']}")
     return "; ".join(out)
 
 
@@ -153,6 +164,8 @@ HDR_AUDIT = ["UUID", "Код МС", "Наименование МС", "Артик
              "Состояние в БУ", "Наименование БУ по артикулу", "Совпадение, %",
              "Код БУ по наименованию", "Наименование БУ по наименованию",
              "Совпадение с предложенным, %", "Комментарий"]
+
+ORDER = [S_MATCH, S_OTHER, S_MISMATCH, S_NOT_FOUND, S_EMPTY, S_NO_MS, S_UNDEF]
 
 
 def main():
@@ -169,7 +182,7 @@ def main():
                        prop_name="", prop_pct=None, note="")
             note = r.get("note", "")
         else:
-            res = check(art, name_ms)
+            res = check(art, name_ms, bp=r["bp"])
             note = "; ".join(x for x in (art_note(art, r["bp"]), r.get("note", "")) if x)
 
         counts[res["state"]] += 1
@@ -203,12 +216,13 @@ def main():
         w.writerows(audit)
 
     print(f"{OUT.name}: строк {len(lines)}, колонок {len(HDR)}")
-    for st in (S_MATCH, S_NO_BU, S_MISMATCH, S_EMPTY, S_NO_MS, S_UNDEF):
+    for st in ORDER:
         if counts.get(st):
             print(f"   {counts[st]:5}  {st}")
     print(f"\n{OUT_AUDIT.name}: строк {len(audit)}")
-    for st, v in acounts.most_common():
-        print(f"   {v:5}  {st}")
+    for st in ORDER:
+        if acounts.get(st):
+            print(f"   {acounts[st]:5}  {st}")
 
 
 if __name__ == "__main__":
