@@ -31,7 +31,7 @@ TITLE = "Раздел «Полив, фитинги и сопутствующее
 NO_SIZE = "размер не указан"
 
 # где вообще имеет смысл диаметр
-FULL = {"ПП фитинг", "ПЭ фитинг", "Металл фитинг", "Шланги и коннекторы"}
+FULL = {"ПП фитинг", "ПЭ фитинг", "Металл фитинг", "Шланги и коннекторы", "Трубы"}
 # у «Автоматического полива» диаметр есть только в капельных линиях
 PARTIAL = ("Автоматический полив", "Капельный полив")
 
@@ -139,6 +139,13 @@ def render(node, path=(), prefix="", out=None):
         p = path + (kid.name,)
         if kid.kids:
             render(kid, p, sub, out)
+            # товары, привязанные к самому узлу, а не к подгруппе
+            if kid.names and wants_sizes(p, len(kid.names)):
+                buckets = collections.Counter(size_bucket(n) for n in kid.names)
+                labels = sorted(buckets, key=ikey)
+                for j, lab in enumerate(labels):
+                    plast = j == len(labels) - 1
+                    out.append(f"{sub}{'└─ ' if plast else '├─ '}{lab}  ({buckets[lab]})")
         elif wants_sizes(p, len(kid.names)):
             buckets = collections.Counter(size_bucket(n) for n in kid.names)
             labels = sorted(buckets, key=ikey)
@@ -157,6 +164,13 @@ def flat_rows(root):
             p = path + (kid.name,)
             if kid.kids:
                 walk(kid, p)
+                if kid.names and wants_sizes(p, len(kid.names)):
+                    buckets = collections.Counter(size_bucket(n) for n in kid.names)
+                    first = {}
+                    for n in kid.names:
+                        first.setdefault(size_bucket(n), n)
+                    for lab in sorted(buckets, key=ikey):
+                        rows.append((p, lab, buckets[lab], first[lab]))
                 continue
             if wants_sizes(p, len(kid.names)):
                 buckets = collections.Counter(size_bucket(n) for n in kid.names)
